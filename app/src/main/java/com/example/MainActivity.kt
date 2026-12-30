@@ -356,7 +356,41 @@ private fun BbmProfApp(
                             generatorState = generatorState,
                             onSelectDocType = viewModel::selectGeneratorDocType,
                             onSelectMode = viewModel::setGenerationMode,
-                            onRefreshContext = viewModel::refreshGeneratorContext,
+                            onRefreshContext = { subjectId, levelId, year, query, selectedRefIds ->
+                                viewModel.refreshGeneratorContext(
+                                    subjectId = subjectId,
+                                    levelId = levelId,
+                                    academicYear = year,
+                                    query = query,
+                                    selectedReferenceIds = selectedRefIds,
+                                )
+                            },
+                            onUploadReference = { title, subjectId, levelId, year, docType, sourceFormat, sectionTitle, contentText, pageNumber, onCreated ->
+                                viewModel.addReferenceDocument(
+                                    title = title,
+                                    subjectId = subjectId,
+                                    levelId = levelId,
+                                    academicYear = year,
+                                    docType = docType,
+                                    sourceFormat = sourceFormat,
+                                    sectionTitle = sectionTitle,
+                                    contentText = contentText,
+                                    pageNumber = pageNumber,
+                                    onCreated = onCreated,
+                                )
+                            },
+                            onUploadTemplate = { name, description, docType, format, onCreated ->
+                                viewModel.addCustomTemplate(
+                                    name = name,
+                                    description = description,
+                                    docType = docType,
+                                    format = format,
+                                    isShared = false,
+                                    onCreated = onCreated,
+                                )
+                            },
+                            onShowMessage = viewModel::emitMessage,
+                            onImportOfficialPack = viewModel::importStarterPackForCurrentTeacher,
                             onGenerate = { request ->
                                 viewModel.generateDocument(request) { newDocId ->
                                     navController.navigate(Routes.editor(newDocId))

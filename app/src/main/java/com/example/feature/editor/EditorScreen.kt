@@ -285,9 +285,6 @@ fun EditorScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (document.isSampleAiOutput) {
-                            item { SampleAiNoticeBanner() }
-                        }
 
                         if (isDrifted) {
                             val parent = document.parentLessonId?.let { parentMap[it] }

@@ -39,9 +39,12 @@ data class CurriculumPackBundle(
 
 object CurriculumPackCatalog {
 
+    const val ALL_LEVELS_ID = "lvl_all"
+
     val allLevelIds: List<String> = listOf("lvl_1m", "lvl_2m", "lvl_3m", "lvl_4m")
 
     fun levelNameFor(levelId: String): Pair<String, String> = when (levelId) {
+        ALL_LEVELS_ID -> "جميع المستويات" to "شامل"
         "lvl_1m" -> "الأولى متوسط" to "1م"
         "lvl_2m" -> "الثانية متوسط" to "2م"
         "lvl_3m" -> "الثالثة متوسط" to "3م"

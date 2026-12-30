@@ -351,11 +351,18 @@ class BbmProfViewModel(
         levelId: String,
         academicYear: String,
         query: String,
+        selectedReferenceIds: Set<String> = emptySet(),
     ) {
         val ownerId = _activeTeacherId.value ?: return
         viewModelScope.launch {
             val lockedSubjectId = repository.getProfileById(ownerId)?.primarySubjectId ?: subjectId
-            val guard = repository.checkVerificationGuard(ownerId, lockedSubjectId, levelId, academicYear)
+            val guard = repository.checkVerificationGuard(
+                ownerId = ownerId,
+                subjectId = lockedSubjectId,
+                levelId = levelId,
+                academicYear = academicYear,
+                selectedReferenceIds = selectedReferenceIds,
+            )
             _guardResult.value = guard
             _previewChunks.value = repository.retrieveRelevantChunks(
                 ownerId = ownerId,
@@ -364,6 +371,7 @@ class BbmProfViewModel(
                 academicYear = academicYear,
                 query = query,
                 limit = 4,
+                selectedReferenceIds = selectedReferenceIds,
             )
             if (_generatorState.value is GeneratorUiState.Error) {
                 _generatorState.value = GeneratorUiState.Idle
@@ -427,11 +435,12 @@ class BbmProfViewModel(
         pageNumber: Int,
         parentDocId: String? = null,
         versionNumber: Int = 1,
+        onCreated: ((String) -> Unit)? = null,
     ) {
         val ownerId = _activeTeacherId.value ?: return
         viewModelScope.launch {
             val lockedSubjectId = repository.getProfileById(ownerId)?.primarySubjectId ?: subjectId
-            repository.addReferenceDocument(
+            val newId = repository.addReferenceDocument(
                 ownerId = ownerId,
                 title = title,
                 subjectId = lockedSubjectId,
@@ -445,6 +454,7 @@ class BbmProfViewModel(
                 parentDocId = parentDocId,
                 versionNumber = versionNumber,
             )
+            onCreated?.invoke(newId)
             _snackbarMessage.tryEmit("تمت إضافة المرجع وفهرسة مقاطعه داخل حسابك.")
         }
     }
@@ -514,10 +524,12 @@ class BbmProfViewModel(
         docType: PedagogicalDocType,
         format: TemplateFormat,
         isShared: Boolean,
+        onCreated: ((String) -> Unit)? = null,
     ) {
         val ownerId = _activeTeacherId.value ?: return
         viewModelScope.launch {
-            repository.addCustomTemplate(ownerId, name, description, docType, format, isShared)
+            val newId = repository.addCustomTemplate(ownerId, name, description, docType, format, isShared)
+            onCreated?.invoke(newId)
             _snackbarMessage.tryEmit("تم حفظ القالب الشخصي داخل حسابك.")
         }
     }

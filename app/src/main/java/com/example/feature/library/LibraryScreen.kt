@@ -121,7 +121,8 @@ fun LibraryScreen(
 
     val filteredDocs = remember(uiState.referenceDocuments, activeSubjectId, selectedLevelFilter) {
         uiState.referenceDocuments.filter {
-            it.subjectId == activeSubjectId && (selectedLevelFilter == null || it.levelId == selectedLevelFilter)
+            it.subjectId == activeSubjectId &&
+                (selectedLevelFilter == null || it.levelId == selectedLevelFilter || it.levelId == CurriculumPackCatalog.ALL_LEVELS_ID)
         }
     }
     val searchResults = remember(searchQuery, filteredDocs, uiState.chunks) {
@@ -131,7 +132,8 @@ fun LibraryScreen(
         uiState.chunks.groupBy { it.documentId }
     }
     val levelLabelById = remember(uiState.levels) {
-        uiState.levels.associate { it.id to it.shortLabel }
+        mapOf(CurriculumPackCatalog.ALL_LEVELS_ID to "شامل") +
+            uiState.levels.associate { it.id to it.shortLabel }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -162,15 +164,8 @@ fun LibraryScreen(
                 )
             }
 
-            // Locked Teaching Subject Indicator + Level Filters
+            // Level Filters
             item {
-                MetaChip(
-                    text = "المادة المخصّصة: $activeSubjectName",
-                    icon = Icons.Outlined.MenuBook,
-                    containerColor = BbmTeal.copy(alpha = 0.14f),
-                    contentColor = BbmNavy,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
@@ -337,6 +332,15 @@ fun LibraryScreen(
         AddReferenceDialog(
             uiState = uiState,
             onDismiss = { showAddDialog = false },
+            onImportOfficial = { levelId ->
+                val targets = if (levelId == CurriculumPackCatalog.ALL_LEVELS_ID) {
+                    CurriculumPackCatalog.allLevelIds
+                } else {
+                    listOf(levelId)
+                }
+                onImportLevelPack(targets)
+                showAddDialog = false
+            },
             onSubmit = { title, subj, lvl, year, type, format, section, text, page ->
                 onAddReference(title, subj, lvl, year, type, format, section, text, page, null, 1)
                 showAddDialog = false
@@ -392,9 +396,8 @@ private fun ReferenceDocCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MetaChip(text = docType.shortAr, containerColor = BbmNavy.copy(alpha = 0.08f), contentColor = BbmNavy)
-                    MetaChip(text = "v${doc.versionNumber}")
                     MetaChip(text = levelLabel)
-                    MetaChip(text = doc.academicYear)
+                    MetaChip(text = "v${doc.versionNumber}")
                 }
             }
             Switch(
@@ -417,7 +420,6 @@ private fun ReferenceDocCard(
                 if (doc.parentDocId != null) {
                     MetaChip(
                         text = "إصدار محدّث",
-                        icon = Icons.Outlined.CheckCircle,
                         containerColor = BbmGoldSoft,
                         contentColor = BbmGoldDark,
                     )
@@ -485,6 +487,7 @@ private fun ReferenceDocCard(
 private fun AddReferenceDialog(
     uiState: MainUiState,
     onDismiss: () -> Unit,
+    onImportOfficial: (String) -> Unit,
     onSubmit: (
         title: String,
         subjectId: String,
@@ -498,26 +501,35 @@ private fun AddReferenceDialog(
     ) -> Unit,
 ) {
     val context = LocalContext.current
-    var title by remember { mutableStateOf("") }
     val lockedSubjectId = uiState.profile?.primarySubjectId ?: uiState.subjects.firstOrNull()?.id ?: "subj_snv"
-    val lockedSubjectName = uiState.subjects.firstOrNull { it.id == lockedSubjectId }?.nameAr
-        ?: uiState.profile?.assignedSubjectsCsv?.ifBlank { "المادة" }
-        ?: "المادة"
     var levelId by remember { mutableStateOf("lvl_4m") }
-    var academicYear by remember { mutableStateOf("2026-2027") }
-    var docType by remember { mutableStateOf(ReferenceDocType.TEXTBOOK) }
-    var sectionTitle by remember { mutableStateOf("") }
-    var contentText by remember { mutableStateOf("") }
-    var pageNumberText by remember { mutableStateOf("1") }
+    val academicYear = uiState.profile?.academicYear ?: "2026-2027"
+    var docType by remember { mutableStateOf(ReferenceDocType.CURRICULUM) }
+    var customTypeText by remember { mutableStateOf("") }
+    var pickedFileName by remember { mutableStateOf<String?>(null) }
+    var pickedFormat by remember { mutableStateOf("PDF") }
+    var extractedText by remember { mutableStateOf("") }
 
-    // Zero-permission SAF text picker
+    // Zero-permission SAF picker (PDF, DOCX, TXT, MD)
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null && com.example.core.export.VisualSupportCatalog.isSafeExternalContentUri(context, uri)) {
-            val mime = context.contentResolver.getType(uri)?.lowercase()
-            val isTextMime = mime == null || mime.startsWith("text/") || mime == "application/octet-stream"
-            if (isTextMime) {
+            val safeSegment = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast(':')
+                ?.replace(Regex("[^\\p{L}\\p{N}._ -]"), "")
+                ?.take(36)
+                ?.ifBlank { "مرجع" } ?: "مرجع"
+            pickedFileName = safeSegment
+            val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+            pickedFormat = when {
+                mime.contains("pdf") || safeSegment.lowercase().endsWith(".pdf") -> "PDF"
+                mime.contains("wordprocessingml") || safeSegment.lowercase().endsWith(".docx") -> "DOCX"
+                mime.contains("markdown") || safeSegment.lowercase().endsWith(".md") -> "MD"
+                else -> "TXT"
+            }
+            if (mime.startsWith("text/") || pickedFormat == "TXT" || pickedFormat == "MD") {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                         val buf = CharArray(4000)
@@ -525,25 +537,17 @@ private fun AddReferenceDialog(
                         if (read > 0) String(buf, 0, read) else ""
                     }
                 }.getOrNull()?.let { loaded ->
-                    val cleaned = loaded.filter { ch -> ch == '\n' || ch == '\r' || ch == '\t' || ch >= ' ' }
-                    if (cleaned.isNotBlank()) contentText = cleaned
-                    if (title.isBlank()) {
-                        val safeSegment = uri.lastPathSegment
-                            ?.substringAfterLast('/')
-                            ?.substringAfterLast(':')
-                            ?.replace(Regex("[^\\p{L}\\p{N}._ -]"), "")
-                            ?.take(24)
-                            ?.ifBlank { "ملف" } ?: "ملف"
-                        title = "مرجع مستورد ($safeSegment)"
-                    }
+                    extractedText = loaded.filter { ch -> ch == '\n' || ch == '\r' || ch == '\t' || ch >= ' ' }.trim()
                 }
+            } else {
+                extractedText = ""
             }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إضافة مرجع للمكتبة الدائمة", style = MaterialTheme.typography.titleMedium) },
+        title = { Text("إضافة أو استيراد مرجع", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(
                 modifier = Modifier
@@ -552,66 +556,93 @@ private fun AddReferenceDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
-                    onClick = { filePicker.launch(arrayOf("text/plain", "text/markdown")) },
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        filePicker.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "text/plain",
+                                "text/markdown",
+                            ),
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("استيراد نص من الجهاز (TXT/MD)")
+                    Text(if (pickedFileName != null) "تم اختيار: $pickedFileName" else "رفع مرجع من الجهاز")
                 }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("عنوان المرجع") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("نوع المرجع", style = MaterialTheme.typography.labelMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(ReferenceDocType.entries.take(4)) { type ->
-                        FilterChip(
-                            selected = docType == type,
-                            onClick = { docType = type },
-                            label = { Text(type.shortAr) },
-                        )
-                    }
+
+                OutlinedButton(
+                    onClick = { onImportOfficial(levelId) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        if (levelId == CurriculumPackCatalog.ALL_LEVELS_ID) {
+                            "استيراد المصادر الرسمية لجميع المستويات"
+                        } else {
+                            "استيراد من المصادر الرسمية لهذا المستوى"
+                        },
+                    )
                 }
+
                 Text("المستوى الدراسي", style = MaterialTheme.typography.labelMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = levelId == CurriculumPackCatalog.ALL_LEVELS_ID,
+                            onClick = { levelId = CurriculumPackCatalog.ALL_LEVELS_ID },
+                            label = { Text("شامل") },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("library_ref_level_all_chip"),
+                        )
+                    }
                     items(uiState.levels, key = { it.id }) { lvl ->
                         FilterChip(
                             selected = levelId == lvl.id,
                             onClick = { levelId = lvl.id },
                             label = { Text(lvl.shortLabel) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
-                MetaChip(
-                    text = "المادة: $lockedSubjectName",
-                    icon = Icons.Outlined.MenuBook,
-                    containerColor = BbmTeal.copy(alpha = 0.14f),
-                    contentColor = BbmNavy,
-                )
+
+                Text("نوع المرجع", style = MaterialTheme.typography.labelMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(
+                        listOf(
+                            ReferenceDocType.CURRICULUM,
+                            ReferenceDocType.ANNUAL_DISTRIBUTION,
+                            ReferenceDocType.TEXTBOOK,
+                            ReferenceDocType.ACCOMPANYING_DOC,
+                            ReferenceDocType.TEACHER_GUIDE,
+                        ),
+                    ) { type ->
+                        FilterChip(
+                            selected = customTypeText.isBlank() && docType == type,
+                            onClick = {
+                                docType = type
+                                customTypeText = ""
+                            },
+                            label = { Text(type.shortAr) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+
                 OutlinedTextField(
-                    value = sectionTitle,
-                    onValueChange = { sectionTitle = it },
-                    label = { Text("عنوان المقطع / الوحدة") },
+                    value = customTypeText,
+                    onValueChange = { customTypeText = it },
+                    label = { Text("أو اكتب نوع المرجع") },
+                    placeholder = { Text(docType.labelAr) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = pageNumberText,
-                    onValueChange = { pageNumberText = it.filter(Char::isDigit) },
-                    label = { Text("رقم الصفحة") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = contentText,
-                    onValueChange = { contentText = it },
-                    label = { Text("النص المرجعي المفهرس (RAG)") },
-                    minLines = 3,
-                    maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -619,26 +650,33 @@ private fun AddReferenceDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val safeTitle = title.ifBlank { "${docType.labelAr} - $academicYear" }
+                    val resolvedType = com.example.feature.generator.matchReferenceType(customTypeText, docType)
+                    val safeTitle = customTypeText.trim().ifBlank { resolvedType.labelAr }
+                    val fileNote = pickedFileName?.let { " ($it - $pickedFormat)" }.orEmpty()
+                    val safeContent = extractedText.ifBlank {
+                        "مرجع رسمي مرفوع من الجهاز: $safeTitle$fileNote."
+                    }
                     onSubmit(
                         safeTitle,
                         lockedSubjectId,
                         levelId,
                         academicYear,
-                        docType,
-                        "TXT",
-                        sectionTitle.ifBlank { safeTitle },
-                        contentText.ifBlank { "مقطع مرجعي مضاف لتفعيل حارس التحقق في التوليد." },
-                        pageNumberText.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                        resolvedType,
+                        pickedFormat,
+                        safeTitle,
+                        safeContent,
+                        1,
                     )
                 },
+                enabled = pickedFileName != null,
                 colors = ButtonDefaults.buttonColors(containerColor = BbmNavy),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("حفظ وفهرسة")
+                Text("حفظ")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("إلغاء") }
         },
     )
 }

@@ -69,7 +69,7 @@ fun TemplatesScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
                 SectionHeader(
@@ -128,7 +128,7 @@ fun TemplatesScreen(
                             contentColor = if (tpl.isBuiltIn) BbmGoldDark else BbmTeal,
                         )
                         if (tpl.isShared) {
-                            MetaChip(text = "مشترك", icon = Icons.Outlined.Share)
+                            MetaChip(text = "مشترك")
                         }
                     }
                 }

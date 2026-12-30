@@ -1,13 +1,12 @@
 <resources>
     <string name="app_name">bbm-prof</string>
     <string name="welcome_basmalah">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</string>
-    <string name="welcome_title">أهلاً بكم في تطبيق bbm-prof</string>
-    <string name="welcome_dua_part_1">اللَّهُمَّ بَارِكْ فِي هٰذَا العَمَلِ وَاجْعَلْهُ خَالِصاً لِوَجْهِكَ الكَرِيمِ، وَنَافِعاً لِأَبْنَائِنَا التَّلَامِيذِ وَلِكُلِّ أُسْتَاذٍ وَمُعَلِّمٍ.</string>
-    <string name="welcome_dua_part_2">اللَّهُمَّ اغْفِرْ لِمَنْ أَعَدَّ هٰذَا التَّطْبِيقَ وَأَنْشَأَهُ، وَلِوَالِدَيْهِ وَارْحَمْهُمَا كَمَا رَبَّيَاهُ صَغِيراً، وَلِزَوْجِهِ وَذُرِّيَّتِهِ وَإِخْوَانِهِ وَسَائِرِ أَهْلِهِ، وَلِمَشَايِخِهِ وَأَسَاتِذَتِهِ وَزُمَلَائِهِ وَتَلَامِيذِهِ، وَلِكُلِّ مَنْ سَاهَمَ أَوْ أَعَانَ أَوْ نَصَحَ أَوِ انْتَفَعَ بِهِ أَوْ دَلَّ عَلَيْهِ.</string>
-    <string name="welcome_dua_part_3">اللَّهُمَّ أَصْلِحْ نِيَّاتِهِمْ وَذُرِّيَّاتِهِمْ، وَزِدْهُمْ عِلْماً نَافِعاً وَرِزْقاً طَيِّباً وَعَمَلاً مُتَقَبَّلاً، وَاحْفَظِ الجَزَائِرَ وَسَائِرَ بِلَادِ المُسْلِمِينَ بِالأَمْنِ وَالخَيْرِ وَالبَرَكَةِ.</string>
-    <string name="welcome_dua_ameen">اللَّهُمَّ آمِينَ يَا رَبَّ العَالَمِينَ</string>
-    <string name="welcome_signature">مع تحيات: سماعيل أبو أسماء الأنصاري • برج باجي مختار، الجزائر</string>
-    <string name="welcome_continue_button">آمين • الدخول إلى التطبيق</string>
+    <string name="welcome_title">مرحباً بك في bbm-prof</string>
+    <string name="welcome_dua_part_1">اللَّهُمَّ بَارِكْ فِي هٰذَا العَمَلِ، وَاجْعَلْهُ نَافِعاً لِكُلِّ أُسْتَاذٍ وَتِلْمِيذٍ.</string>
+    <string name="welcome_dua_part_2">اغْفِرْ لِمُعِدِّهِ وَلِوَالِدَيْهِ وَأَهْلِهِ، وَلِكُلِّ مَنْ سَاهَمَ فِيهِ أَوِ انْتَفَعَ بِهِ، وَاحْفَظِ الجَزَائِرَ وَسَائِرَ بِلَادِ المُسْلِمِينَ.</string>
+    <string name="welcome_dua_ameen">اللَّهُمَّ آمِينَ</string>
+    <string name="welcome_signature">سماعيل أبو أسماء الأنصاري • برج باجي مختار</string>
+    <string name="welcome_continue_button">آمين، لنبدأ</string>
     <string name="welcome_close_cd">إغلاق رسالة الترحيب</string>
     <string name="privacy_policy_title">سياسة الخصوصية وشروط الاستخدام</string>
     <string name="privacy_policy_open_button">عرض سياسة الخصوصية وشروط الاستخدام</string>

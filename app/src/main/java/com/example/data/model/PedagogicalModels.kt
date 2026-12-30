@@ -203,6 +203,8 @@ data class GenerationRequest(
     val durationMinutes: Int,
     val parentLessonId: String? = null,
     val templateId: String? = null,
+    val selectedTemplateName: String = "",
+    val selectedReferenceIds: Set<String> = emptySet(),
     val teacherNotes: String = "",
     val mode: GenerationMode = GenerationMode.LOCAL_OFFLINE,
 )

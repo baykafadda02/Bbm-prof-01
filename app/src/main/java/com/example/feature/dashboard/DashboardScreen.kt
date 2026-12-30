@@ -21,16 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.LibraryBooks
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material3.Icon
@@ -63,9 +56,7 @@ import com.example.core.designsystem.BbmGold
 import com.example.core.designsystem.BbmGoldDark
 import com.example.core.designsystem.BbmNavy
 import com.example.core.designsystem.BbmTeal
-import com.example.core.designsystem.MetaChip
 import com.example.core.designsystem.QualityStatusPill
-import com.example.core.designsystem.SampleAiNoticeBanner
 import com.example.core.designsystem.SectionHeader
 import com.example.core.designsystem.StatusDriftBg
 import com.example.core.designsystem.StatusDriftFg
@@ -113,7 +104,7 @@ fun DashboardScreen(
             QuickAction(
                 id = "qa_lesson",
                 title = "مذكرة جديدة",
-                subtitle = "توليد بيداغوجي",
+                subtitle = "إعداد درس",
                 icon = Icons.Outlined.Description,
                 tint = BbmNavy,
                 onClick = { onNewDoc(PedagogicalDocType.LESSON_PLAN) },
@@ -121,7 +112,7 @@ fun DashboardScreen(
             QuickAction(
                 id = "qa_group",
                 title = "عمل فوجي",
-                subtitle = "دون كشف الخلاصة",
+                subtitle = "بطاقة تلميذ",
                 icon = Icons.Outlined.Groups,
                 tint = BbmTeal,
                 onClick = { onNewDoc(PedagogicalDocType.GROUP_SHEET) },
@@ -135,47 +126,15 @@ fun DashboardScreen(
                 onClick = { onNewDoc(PedagogicalDocType.PRESENTATION) },
             ),
             QuickAction(
-                id = "qa_library",
-                title = "المكتبة",
-                subtitle = "المراجع والإصدارات",
-                icon = Icons.Outlined.LibraryBooks,
-                tint = Color(0xFF2E8B57),
-                onClick = onOpenLibrary,
-            ),
-            QuickAction(
                 id = "qa_editor",
-                title = "المحرر الذكي",
-                subtitle = "تعديل موضعي",
+                title = "تحرير سريع",
+                subtitle = "آخر وثيقة",
                 icon = Icons.Outlined.EditNote,
                 tint = Color(0xFF0F766E),
                 onClick = {
                     val latest = uiState.pedagogicalDocuments.firstOrNull()
                     if (latest != null) onOpenEditor(latest.id) else onOpenDocuments()
                 },
-            ),
-            QuickAction(
-                id = "qa_templates",
-                title = "القوالب",
-                subtitle = "DOCX / PPTX",
-                icon = Icons.Outlined.Layers,
-                tint = Color(0xFF9A6B16),
-                onClick = onOpenTemplates,
-            ),
-            QuickAction(
-                id = "qa_quality",
-                title = "فحص الجودة",
-                subtitle = "الزمن والمراجع",
-                icon = Icons.Outlined.FactCheck,
-                tint = Color(0xFF0B5D56),
-                onClick = onOpenDocuments,
-            ),
-            QuickAction(
-                id = "qa_settings",
-                title = "الإعدادات",
-                subtitle = "الحساب والمؤسسة",
-                icon = Icons.Outlined.Settings,
-                tint = Color(0xFF3D5C4B),
-                onClick = onOpenSettings,
             ),
         )
     }
@@ -205,13 +164,6 @@ fun DashboardScreen(
             )
         }
 
-        // Honest Offline Mode Notice
-        if (!uiState.isLiveGeminiEnabled) {
-            item {
-                SampleAiNoticeBanner(isCloudAvailable = false)
-            }
-        }
-
         // Version Drift Alert if any child document is out of sync with parent Lesson Plan
         if (driftedDocs.isNotEmpty()) {
             item {
@@ -224,12 +176,9 @@ fun DashboardScreen(
             }
         }
 
-        // 8 Quick Actions Grid (2 rows x 4 columns on wider, 4 rows x 2 columns clean on compact)
+        // 4 Focused Quick Actions Grid (other sections already live in bottom/top bar)
         item {
-            SectionHeader(
-                title = "الأدوات السريعة",
-                subtitle = "مساعدك اليومي لبناء الوثائق التربوية المترابطة",
-            )
+            SectionHeader(title = "إجراءات سريعة")
             Spacer(modifier = Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 quickActions.chunked(2).forEach { rowItems ->
@@ -243,62 +192,6 @@ fun DashboardScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                    }
-                }
-            }
-        }
-
-        // Teacher's assigned subject callout
-        item {
-            val activeSubjectId = uiState.profile?.primarySubjectId
-            val activeSubjectName = uiState.subjects
-                .firstOrNull { it.id == activeSubjectId }?.nameAr
-                ?: uiState.profile?.assignedSubjectsCsv?.ifBlank { "المادة" }
-                ?: "المادة"
-            val isSnv = activeSubjectId == "subj_snv"
-            val hasEnoughRefs = activeRefsCount >= 3
-
-            BbmCard(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                borderColor = BbmTeal.copy(alpha = 0.3f),
-                onClick = {
-                    if (hasEnoughRefs) onNewDoc(PedagogicalDocType.LESSON_PLAN) else onOpenLibrary()
-                },
-                contentPadding = PaddingValues(14.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(BbmTeal),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (hasEnoughRefs) Icons.Outlined.AutoAwesome else Icons.Outlined.LibraryBooks,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "واجهة مخصّصة لمادة: $activeSubjectName",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = when {
-                                isSnv && hasEnoughRefs -> "مراجع $activeSubjectName مفعّلة مع التحقق الآلي والسندات المصورة."
-                                hasEnoughRefs -> "مراجع $activeSubjectName جاهزة لبناء المذكرات وبطاقات العمل الفوجي."
-                                else -> "أضف المنهاج والتوزيع السنوي والكتاب المدرسي لمادة $activeSubjectName لتفعيل التوليد."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
@@ -382,28 +275,16 @@ private fun HeroWelcomeCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        color = BbmGold.copy(alpha = 0.22f),
+                        color = BbmGold.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.5.dp, BbmGold.copy(alpha = 0.6f)),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.School,
-                                contentDescription = null,
-                                tint = BbmGold,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "bbm-prof v${BuildConfig.VERSION_NAME} • $academicYear",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFDE6B3),
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        Text(
+                            text = "bbm-prof • $academicYear",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFDE6B3),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -608,14 +489,6 @@ fun RecentDocumentCard(
                     color = StatusDriftFg,
                     fontWeight = FontWeight.Bold,
                 )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MetaChip(text = doc.academicYear, icon = Icons.Outlined.Book)
-            MetaChip(text = "#${doc.contentHash}")
-            if (doc.isSampleAiOutput) {
-                MetaChip(text = "نموذج تجريبي", containerColor = Color(0xFFFAF1DF), contentColor = BbmGoldDark)
             }
         }
     }

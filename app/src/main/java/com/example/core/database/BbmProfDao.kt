@@ -48,7 +48,8 @@ interface BbmProfDao {
 
     @Query(
         "SELECT * FROM reference_documents " +
-            "WHERE ownerId = :ownerId AND subjectId = :subjectId AND levelId = :levelId " +
+            "WHERE ownerId = :ownerId AND subjectId = :subjectId " +
+            "AND (levelId = :levelId OR levelId = 'lvl_all') " +
             "AND academicYear = :academicYear AND isActive = 1",
     )
     suspend fun getActiveReferencesForOwner(

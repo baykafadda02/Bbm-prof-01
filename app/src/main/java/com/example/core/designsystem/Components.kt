@@ -90,7 +90,6 @@ fun QualityStatusPill(
         modifier = modifier,
         color = bg,
         shape = RoundedCornerShape(50),
-        border = BorderStroke(0.5.dp, fg.copy(alpha = 0.28f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -101,13 +100,13 @@ fun QualityStatusPill(
                 imageVector = icon,
                 contentDescription = status.labelAr,
                 tint = fg,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(13.dp),
             )
             Text(
                 text = status.labelAr,
                 style = MaterialTheme.typography.labelSmall,
                 color = fg,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

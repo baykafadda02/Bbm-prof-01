@@ -73,7 +73,9 @@ import com.example.core.export.VisualSupportCatalog
 import com.example.data.model.GenerationMode
 import com.example.data.model.GenerationRequest
 import com.example.data.model.PedagogicalDocType
+import com.example.data.model.ReferenceDocType
 import com.example.data.model.RetrievedChunk
+import com.example.data.model.TemplateFormat
 import com.example.data.model.VerificationGuardResult
 
 @Composable
@@ -86,7 +88,28 @@ fun GeneratorScreen(
     generatorState: GeneratorUiState,
     onSelectDocType: (PedagogicalDocType) -> Unit,
     onSelectMode: (GenerationMode) -> Unit,
-    onRefreshContext: (subjectId: String, levelId: String, year: String, query: String) -> Unit,
+    onRefreshContext: (subjectId: String, levelId: String, year: String, query: String, selectedReferenceIds: Set<String>) -> Unit,
+    onUploadReference: (
+        title: String,
+        subjectId: String,
+        levelId: String,
+        year: String,
+        docType: ReferenceDocType,
+        sourceFormat: String,
+        sectionTitle: String,
+        contentText: String,
+        pageNumber: Int,
+        onCreated: (String) -> Unit,
+    ) -> Unit,
+    onUploadTemplate: (
+        name: String,
+        description: String,
+        docType: PedagogicalDocType,
+        format: TemplateFormat,
+        onCreated: (String) -> Unit,
+    ) -> Unit,
+    onShowMessage: (String) -> Unit,
+    onImportOfficialPack: (List<String>) -> Unit = {},
     onGenerate: (GenerationRequest) -> Unit,
     onGoToLibrary: () -> Unit,
     modifier: Modifier = Modifier,
@@ -106,23 +129,87 @@ fun GeneratorScreen(
     var parentLessonId by remember { mutableStateOf<String?>(null) }
     var teacherNotes by remember { mutableStateOf("") }
 
+    val availableReferences = remember(uiState.referenceDocuments, selectedSubjectId, selectedLevelId, academicYear) {
+        uiState.referenceDocuments.filter {
+            it.isActive &&
+                it.subjectId == selectedSubjectId &&
+                (it.levelId == selectedLevelId || it.levelId == CurriculumPackCatalog.ALL_LEVELS_ID) &&
+                it.academicYear == academicYear
+        }
+    }
+    val scopeKey = "$selectedSubjectId|$selectedLevelId|$academicYear"
+    var selectedReferenceIds by remember(scopeKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var initializedScopeKey by remember(scopeKey) { mutableStateOf(false) }
+
+    LaunchedEffect(scopeKey, availableReferences) {
+        val validIds = availableReferences.map { it.id }.toSet()
+        if (!initializedScopeKey && validIds.isNotEmpty()) {
+            selectedReferenceIds = validIds
+            initializedScopeKey = true
+        } else {
+            val pruned = selectedReferenceIds.intersect(validIds)
+            if (pruned.size != selectedReferenceIds.size) {
+                selectedReferenceIds = pruned
+            }
+        }
+    }
+
+    val matchingTemplates = remember(uiState.templates, selectedDocType) {
+        uiState.templates.filter { it.docType == selectedDocType.name }.ifEmpty { uiState.templates }
+    }
+    var selectedTemplateId by remember(selectedDocType) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedDocType, matchingTemplates) {
+        if (selectedTemplateId == null || matchingTemplates.none { it.id == selectedTemplateId }) {
+            selectedTemplateId = matchingTemplates.firstOrNull()?.id
+        }
+    }
+
+    val selectedTemplate = remember(matchingTemplates, selectedTemplateId) {
+        matchingTemplates.firstOrNull { it.id == selectedTemplateId }
+    }
+
     val lessonPlans = remember(uiState.pedagogicalDocuments, selectedSubjectId) {
         uiState.pedagogicalDocuments.filter {
             it.subjectId == selectedSubjectId && it.docType == PedagogicalDocType.LESSON_PLAN.name
         }
     }
 
-    LaunchedEffect(selectedSubjectId, selectedLevelId, academicYear, learningResource) {
-        onRefreshContext(selectedSubjectId, selectedLevelId, academicYear, learningResource)
+    LaunchedEffect(selectedSubjectId, selectedLevelId, academicYear, learningResource, selectedReferenceIds) {
+        onRefreshContext(selectedSubjectId, selectedLevelId, academicYear, learningResource, selectedReferenceIds)
     }
 
     val subjectName = uiState.subjects.firstOrNull { it.id == selectedSubjectId }?.nameAr
         ?: uiState.profile?.assignedSubjectsCsv?.ifBlank { "المادة" }
         ?: "المادة"
     val levelName = uiState.levels.firstOrNull { it.id == selectedLevelId }?.nameAr ?: "الرابعة متوسط"
-    val canGenerate = (guardResult?.canProceed == true) &&
+    val hasValidReferences = selectedReferenceIds.isNotEmpty() && (guardResult?.canProceed == true)
+    val hasValidTemplate = selectedTemplate != null
+    val canGenerate = hasValidReferences &&
+        hasValidTemplate &&
         learningResource.isNotBlank() &&
         generatorState !is GeneratorUiState.Generating
+
+    val missingRequirements = remember(
+        selectedReferenceIds,
+        guardResult,
+        hasValidTemplate,
+        learningResource,
+    ) {
+        buildList {
+            if (selectedReferenceIds.isEmpty()) {
+                add("اختر أو ارفع المراجع الرسمية المطلوبة")
+            } else if (guardResult?.canProceed == false) {
+                add(guardResult.message)
+            }
+            if (!hasValidTemplate) {
+                add("اختر أو ارفع نموذج الوثيقة")
+            }
+            if (learningResource.isBlank()) {
+                add("أدخل عنوان المورد التعلمي")
+            }
+        }
+    }
 
     fun buildRequest(overrideMode: GenerationMode = generationMode) = GenerationRequest(
         subjectId = selectedSubjectId,
@@ -134,6 +221,9 @@ fun GeneratorScreen(
         learningResource = learningResource.trim(),
         durationMinutes = durationMinutes,
         parentLessonId = parentLessonId,
+        templateId = selectedTemplate?.id,
+        selectedTemplateName = selectedTemplate?.name.orEmpty(),
+        selectedReferenceIds = selectedReferenceIds,
         teacherNotes = teacherNotes.trim(),
         mode = overrideMode,
     )
@@ -154,81 +244,68 @@ fun GeneratorScreen(
             )
         }
 
-        // Dual Mode Switcher (Cloud Gemini vs Local Offline)
-        item {
-            val isCloudReady = uiState.isLiveGeminiEnabled
-            BbmCard {
-                Text("محرك التوليد المختار", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = BbmNavy)
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GenerationMode.entries.forEach { mode ->
-                        val isCloudMode = mode == GenerationMode.CLOUD_GEMINI
-                        val isAvailable = !isCloudMode || isCloudReady
-                        val selected = generationMode == mode && isAvailable
-                        val icon = if (isCloudMode) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff
-                        Surface(
-                            onClick = { if (isAvailable) onSelectMode(mode) },
-                            enabled = isAvailable,
-                            shape = RoundedCornerShape(12.dp),
-                            color = when {
-                                selected -> BbmTeal
-                                !isAvailable -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) BbmTeal else MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("gen_mode_${mode.name.lowercase()}"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+        // Dual Mode Switcher (only shown when live cloud AI is enabled)
+        if (uiState.isLiveGeminiEnabled) {
+            item {
+                BbmCard {
+                    Text("محرك التوليد المختار", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = BbmNavy)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GenerationMode.entries.forEach { mode ->
+                            val isCloudMode = mode == GenerationMode.CLOUD_GEMINI
+                            val selected = generationMode == mode
+                            val icon = if (isCloudMode) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff
+                            Surface(
+                                onClick = { onSelectMode(mode) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) BbmTeal else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) BbmTeal else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("gen_mode_${mode.name.lowercase()}"),
                             ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = mode.labelAr,
-                                    tint = when {
-                                        selected -> Color.White
-                                        !isAvailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        else -> BbmNavy
-                                    },
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (!isAvailable) "سحابي (غير مفعّل)" else mode.shortAr,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        selected -> Color.White
-                                        !isAvailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                        else -> BbmNavy
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = mode.labelAr,
+                                        tint = if (selected) Color.White else BbmNavy,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = mode.shortAr,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else BbmNavy,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (generationMode == GenerationMode.CLOUD_GEMINI) {
+                            "توليد ذكي حي عبر Firebase AI Logic (Gemini) مقيّد بمقاطع مكتبتك الرسمية."
+                        } else {
+                            "توليد فوري محلي دون حاجة للإنترنت باستخدام مراجعك المهيكلة وكتالوج المنهاج."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = when {
-                        !isCloudReady -> "يعمل التوليد في هذا الإصدار عبر المحرك المحلي بلا إنترنت استناداً إلى مراجعك الرسمية وكتالوج المنهاج."
-                        generationMode == GenerationMode.CLOUD_GEMINI -> "توليد ذكي حي عبر Firebase AI Logic (Gemini) مقيّد بمقاطع مكتبتك الرسمية."
-                        else -> "توليد فوري محلي دون حاجة للإنترنت باستخدام مراجعك المهيكلة وكتالوج المنهاج."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
@@ -295,7 +372,6 @@ fun GeneratorScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 MetaChip(
                     text = subjectName,
-                    icon = Icons.Outlined.Description,
                     containerColor = BbmTeal.copy(alpha = 0.14f),
                     contentColor = BbmNavy,
                 )
@@ -328,18 +404,83 @@ fun GeneratorScreen(
             }
         }
 
-        // Verification Guard Status Banner
+        // Step 1: Required References Selector & Uploader
         item {
-            val guard = guardResult
-            if (guard != null) {
+            ReferencesSelectorCard(
+                subjectName = subjectName,
+                levelName = levelName,
+                selectedLevelId = selectedLevelId,
+                levels = uiState.levels,
+                academicYear = academicYear,
+                availableReferences = availableReferences,
+                selectedReferenceIds = selectedReferenceIds,
+                guardResult = guardResult,
+                onToggleReference = { id ->
+                    initializedScopeKey = true
+                    selectedReferenceIds = if (id in selectedReferenceIds) {
+                        selectedReferenceIds - id
+                    } else {
+                        selectedReferenceIds + id
+                    }
+                },
+                onSelectAll = {
+                    initializedScopeKey = true
+                    selectedReferenceIds = availableReferences.map { it.id }.toSet()
+                },
+                onClearAll = {
+                    initializedScopeKey = true
+                    selectedReferenceIds = emptySet()
+                },
+                onUploadReference = { title, targetLevelId, docType, sourceFormat, sectionTitle, contentText, pageNumber ->
+                    initializedScopeKey = true
+                    onUploadReference(
+                        title,
+                        selectedSubjectId,
+                        targetLevelId,
+                        academicYear,
+                        docType,
+                        sourceFormat,
+                        sectionTitle,
+                        contentText,
+                        pageNumber,
+                    ) { newId ->
+                        selectedReferenceIds = selectedReferenceIds + newId
+                    }
+                },
+                onGoToLibrary = onGoToLibrary,
+                onImportOfficialPack = {
+                    initializedScopeKey = false
+                    onImportOfficialPack(listOf(selectedLevelId))
+                },
+                onInvalidFile = onShowMessage,
+            )
+        }
+
+        // Step 2: Required Template Selector & Uploader
+        item {
+            TemplateSelectorCard(
+                selectedDocType = selectedDocType,
+                templates = uiState.templates,
+                selectedTemplateId = selectedTemplateId,
+                onSelectTemplate = { selectedTemplateId = it },
+                onUploadTemplate = { name, description, format ->
+                    onUploadTemplate(name, description, selectedDocType, format) { newId ->
+                        selectedTemplateId = newId
+                    }
+                },
+                onInvalidFile = onShowMessage,
+            )
+        }
+
+        // Show Verification Guard Banner only when selected references are incomplete
+        val currentGuard = guardResult
+        if (currentGuard != null && selectedReferenceIds.isNotEmpty() && !currentGuard.canProceed) {
+            item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = if (guard.canProceed) StatusVerifiedBg else StatusMissingBg,
-                    border = BorderStroke(
-                        1.dp,
-                        if (guard.canProceed) StatusVerifiedFg.copy(alpha = 0.3f) else StatusMissingFg.copy(alpha = 0.4f),
-                    ),
+                    color = StatusMissingBg,
+                    border = BorderStroke(1.dp, StatusMissingFg.copy(alpha = 0.35f)),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
@@ -347,33 +488,31 @@ fun GeneratorScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
-                                imageVector = if (guard.canProceed) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                imageVector = Icons.Outlined.ErrorOutline,
                                 contentDescription = null,
-                                tint = if (guard.canProceed) StatusVerifiedFg else StatusMissingFg,
-                                modifier = Modifier.size(20.dp),
+                                tint = StatusMissingFg,
+                                modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (guard.canProceed) "حارس المراجع: مكتمل وجاهز" else "حارس المراجع: أوقف التوليد",
+                                text = "مراجع مطلوبة ناقصة",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (guard.canProceed) StatusVerifiedFg else StatusMissingFg,
+                                color = StatusMissingFg,
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = guard.message,
+                            text = currentGuard.message,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (guard.canProceed) StatusVerifiedFg else StatusMissingFg,
+                            color = StatusMissingFg,
                         )
-                        if (!guard.canProceed) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = onGoToLibrary,
-                                border = BorderStroke(1.dp, StatusMissingFg),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusMissingFg),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("أضف المراجع الناقصة أو استورد الباقة في المكتبة")
-                            }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onGoToLibrary,
+                            border = BorderStroke(1.dp, StatusMissingFg),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusMissingFg),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("إضافة المراجع الناقصة في المكتبة")
                         }
                     }
                 }
@@ -594,6 +733,21 @@ fun GeneratorScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Calm inline hint when generation is blocked
+        if (missingRequirements.isNotEmpty() && generatorState !is GeneratorUiState.Generating) {
+            item {
+                Text(
+                    text = missingRequirements.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusMissingFg,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .testTag("generator_missing_requirements_banner"),
+                )
             }
         }
 

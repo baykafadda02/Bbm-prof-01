@@ -198,9 +198,15 @@ class BbmProfRepository(
         subjectId: String,
         levelId: String,
         academicYear: String,
+        selectedReferenceIds: Set<String> = emptySet(),
     ): VerificationGuardResult {
         val active = dao.getActiveReferencesForOwner(ownerId, subjectId, levelId, academicYear)
-        return HybridRetrievalEngine.verifyReferences(active)
+        val scoped = if (selectedReferenceIds.isEmpty()) {
+            active
+        } else {
+            active.filter { it.id in selectedReferenceIds }
+        }
+        return HybridRetrievalEngine.verifyReferences(scoped)
     }
 
     suspend fun retrieveRelevantChunks(
@@ -210,11 +216,17 @@ class BbmProfRepository(
         academicYear: String,
         query: String,
         limit: Int = 5,
+        selectedReferenceIds: Set<String> = emptySet(),
     ): List<RetrievedChunk> {
         val activeDocs = dao.getActiveReferencesForOwner(ownerId, subjectId, levelId, academicYear)
-        if (activeDocs.isEmpty()) return emptyList()
-        val chunks = dao.getChunksForOwnerDocuments(ownerId, activeDocs.map { it.id })
-        return HybridRetrievalEngine.retrieve(query, activeDocs, chunks, limit)
+        val scopedDocs = if (selectedReferenceIds.isEmpty()) {
+            activeDocs
+        } else {
+            activeDocs.filter { it.id in selectedReferenceIds }
+        }
+        if (scopedDocs.isEmpty()) return emptyList()
+        val chunks = dao.getChunksForOwnerDocuments(ownerId, scopedDocs.map { it.id })
+        return HybridRetrievalEngine.retrieve(query, scopedDocs, chunks, limit)
     }
 
     suspend fun addReferenceDocument(
@@ -230,7 +242,7 @@ class BbmProfRepository(
         pageNumber: Int,
         parentDocId: String? = null,
         versionNumber: Int = 1,
-    ) {
+    ): String {
         val docId = "ref_${UUID.randomUUID().toString().take(8)}"
         val doc = ReferenceDocumentEntity(
             id = docId,
@@ -266,6 +278,7 @@ class BbmProfRepository(
             )
         }
         dao.insertChunks(chunks)
+        return docId
     }
 
     suspend fun toggleReferenceActive(ownerId: String, id: String, isActive: Boolean) =
@@ -279,9 +292,21 @@ class BbmProfRepository(
         ownerId: String,
         request: GenerationRequest,
     ): Result<PedagogicalDocumentEntity> = runCatching {
-        val activeDocs = dao.getActiveReferencesForOwner(ownerId, request.subjectId, request.levelId, request.academicYear)
+        val allActiveDocs = dao.getActiveReferencesForOwner(ownerId, request.subjectId, request.levelId, request.academicYear)
+        val activeDocs = if (request.selectedReferenceIds.isEmpty()) {
+            allActiveDocs
+        } else {
+            allActiveDocs.filter { it.id in request.selectedReferenceIds }
+        }
+        require(activeDocs.isNotEmpty()) { "يرجى اختيار مرجع واحد على الأقل أو رفع المراجع المطلوبة قبل التوليد." }
         val guard = HybridRetrievalEngine.verifyReferences(activeDocs)
         require(guard.canProceed) { guard.message }
+
+        val templatePrefix = request.selectedTemplateName.takeIf { it.isNotBlank() }
+            ?.let { "القالب المعتمد: $it" }
+        val enrichedNotes = listOfNotNull(templatePrefix, request.teacherNotes.takeIf { it.isNotBlank() })
+            .joinToString(" | ")
+        val effectiveRequest = request.copy(teacherNotes = enrichedNotes)
 
         val retrieved = retrieveRelevantChunks(
             ownerId = ownerId,
@@ -290,6 +315,7 @@ class BbmProfRepository(
             academicYear = request.academicYear,
             query = "${request.learningResource} ${request.teacherNotes}",
             limit = 5,
+            selectedReferenceIds = request.selectedReferenceIds,
         )
 
         val parentDoc = request.parentLessonId?.let { dao.getDocumentByIdForOwner(it, ownerId) }
@@ -300,7 +326,7 @@ class BbmProfRepository(
 
         val entity = when (request.docType) {
             PedagogicalDocType.LESSON_PLAN -> {
-                val content = aiRepository.generateLessonPlan(request, retrieved)
+                val content = aiRepository.generateLessonPlan(effectiveRequest, retrieved)
                 val json = JsonCodec.encodeLesson(content)
                 val report = PedagogicalQualityAuditor.auditLessonPlan(content, request.durationMinutes, activeDocs)
                 PedagogicalDocumentEntity(
@@ -326,7 +352,7 @@ class BbmProfRepository(
             }
 
             PedagogicalDocType.GROUP_SHEET -> {
-                val content = aiRepository.generateGroupSheet(request, retrieved, parentLessonContent)
+                val content = aiRepository.generateGroupSheet(effectiveRequest, retrieved, parentLessonContent)
                 val json = JsonCodec.encodeGroupSheet(content)
                 val report = PedagogicalQualityAuditor.auditGroupSheet(content, request.durationMinutes, activeDocs)
                 PedagogicalDocumentEntity(
@@ -355,7 +381,7 @@ class BbmProfRepository(
             }
 
             PedagogicalDocType.PRESENTATION -> {
-                val content = aiRepository.generatePresentation(request, retrieved, parentLessonContent)
+                val content = aiRepository.generatePresentation(effectiveRequest, retrieved, parentLessonContent)
                 val json = JsonCodec.encodePresentation(content)
                 val report = PedagogicalQualityAuditor.auditPresentation(content, request.durationMinutes)
                 PedagogicalDocumentEntity(
@@ -528,10 +554,11 @@ class BbmProfRepository(
         docType: PedagogicalDocType,
         format: TemplateFormat,
         isShared: Boolean,
-    ) {
+    ): String {
+        val id = "tpl_${UUID.randomUUID().toString().take(8)}"
         dao.insertTemplate(
             TemplateEntity(
-                id = "tpl_${UUID.randomUUID().toString().take(8)}",
+                id = id,
                 ownerId = ownerId,
                 name = name.trim(),
                 description = description.trim(),
@@ -542,6 +569,7 @@ class BbmProfRepository(
                 isShared = isShared,
             ),
         )
+        return id
     }
 
     suspend fun deleteCustomTemplate(ownerId: String, id: String) =
