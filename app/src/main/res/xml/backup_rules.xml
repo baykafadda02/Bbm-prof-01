@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="database" path="bbm_prof_v1.db" />
+    <include domain="file" path="visual_supports/" />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

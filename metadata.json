@@ -1,0 +1,8 @@
+{
+  "name": "bbm-prof",
+  "description": "مساعد الأستاذ البيداغوجي لبناء المذكرات وبطاقات العمل الفوجي والعروض التقديمية بدعم RAG والذكاء الاصطناعي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
